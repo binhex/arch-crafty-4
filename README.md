@@ -28,7 +28,6 @@ Latest commit to GitHub branch 'master'.
 
 ```bash
 docker run -d \
-    -p <host port for crafty web ui http>:8000 \
     -p <host port for crafty web ui https>:8443 \
     -p <host tcp port range for minecraft bedrock servers>:19132-19232/tcp \
     -p <host udp port range for minecraft bedrock servers>:19132-19232/udp \
@@ -55,8 +54,9 @@ correct values.
 ## Access Crafty Web UI
 
 `https://<host ip>:8443`
-**Note** HTTP running on port `8000` is legacy and will redirect to HTTPS on
-port `8443`
+**Note** Crafty v4 only listens for HTTPS, there is no HTTP port to map. If
+host port `8443` is already in use, map a free host port to container port
+`8443` and open the UI using `https://`
 
 ## Web UI Credentials
 
@@ -70,7 +70,6 @@ previously hardcoded password was `crafty`.
 
 ```bash
 docker run -d \
-    -p 8000:8000 \
     -p 8443:8443 \
     -p 19132-19232:19132-19232/tcp \
     -p 19132-19232:19132-19232/udp \

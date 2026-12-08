@@ -31,7 +31,7 @@ if [[ -z "${TARGETARCH}" ]]; then
 fi
 
 # write APPNAME and RELEASETAG to file to record the app name and release tag used to build the image
-echo -e "export APPNAME=${APPNAME}\nexport IMAGE_RELEASE_TAG=${RELEASETAG}\n" >> '/etc/image-build-info'
+echo -e "export APPNAME=${APPNAME}\nexport IMAGE_RELEASE_TAG=${RELEASETAG}\n" >>'/etc/image-build-info'
 
 # ensure we have the latest builds scripts
 refresh.sh
@@ -48,6 +48,7 @@ if [[ -n "${pacman_packages}" ]]; then
 	if [[ "${TARGETARCH}" == "arm64" ]]; then
 		pacman -Syu --noconfirm
 	fi
+	# shellcheck disable=SC2086 # intentional word splitting of the package list
 	pacman -S --needed $pacman_packages --noconfirm
 fi
 
@@ -78,8 +79,8 @@ for crafty_py in "${crafty_files_py}" "${crafty_helpers_py}"; do
 		echo "[crit] Expected file '${crafty_py}' not found, exiting build process..."
 		exit 1
 	fi
-	if ! grep -Eq '^from pathlib import .*\bPath\b' "${crafty_py}" \
-		|| grep -Eq '^from pathlib import .*\bPath[[:space:]]+as\b' "${crafty_py}"; then
+	if ! grep -Eq '^from pathlib import .*\bPath\b' "${crafty_py}" ||
+		grep -Eq '^from pathlib import .*\bPath[[:space:]]+as\b' "${crafty_py}"; then
 		echo "[crit] Expected Path import in '${crafty_py}', exiting build process..."
 		exit 1
 	fi
@@ -148,6 +149,26 @@ fi
 # use pip to install requirements for crafty as defined in requirements.txt
 python.sh --requirements-path "${install_path}" --create-virtualenv 'yes' --virtualenv-path "${virtualenv_path}"
 
+# venv verification
+####
+
+# fail the build if the shipped interpreter cannot be used by the app at
+# runtime, a venv without its interpreter links silently falls back to the
+# system python and the app then fails with a missing module at startup,
+# see binhex/arch-crafty-4#14
+crafty_venv_python="${virtualenv_path}/bin/python3"
+crafty_venv_prefix="$("${crafty_venv_python}" -c 'import sys; print(sys.prefix)' 2>/dev/null || true)"
+
+if [[ "${crafty_venv_prefix}" != "${virtualenv_path}" ]]; then
+	echo "[crit] Virtualenv interpreter '${crafty_venv_python}' is missing or does not resolve to '${virtualenv_path}' (python prefix '${crafty_venv_prefix}'), exiting build process..."
+	exit 1
+fi
+
+if ! "${crafty_venv_python}" -c 'import peewee' >/dev/null 2>&1; then
+	echo "[crit] Virtualenv interpreter '${crafty_venv_python}' cannot import 'peewee', exiting build process..."
+	exit 1
+fi
+
 # container perms
 ####
 
@@ -155,14 +176,15 @@ python.sh --requirements-path "${install_path}" --create-virtualenv 'yes' --virt
 install_paths="/opt/crafty,/home/nobody"
 
 # split comma separated string into list for install paths
-IFS=',' read -ra install_paths_list <<< "${install_paths}"
+IFS=',' read -ra install_paths_list <<<"${install_paths}"
 
 # process install paths in the list
 for i in "${install_paths_list[@]}"; do
 
 	# confirm path(s) exist, if not then exit
 	if [[ ! -d "${i}" ]]; then
-		echo "[crit] Path '${i}' does not exist, exiting build process..." ; exit 1
+		echo "[crit] Path '${i}' does not exist, exiting build process..."
+		exit 1
 	fi
 
 done
@@ -171,10 +193,11 @@ done
 install_paths=$(echo "${install_paths}" | tr ',' ' ')
 
 # set permissions for container during build - Do NOT double quote variable for install_paths otherwise this will wrap space separated paths as a single string
+# shellcheck disable=SC2086 # intentional word splitting of the install paths list
 chmod -R 775 ${install_paths}
 
 # In install.sh heredoc, replace the chown section:
-cat <<EOF > /tmp/permissions_heredoc
+cat <<EOF >/tmp/permissions_heredoc
 install_paths="${install_paths}"
 EOF
 
@@ -188,7 +211,7 @@ rm /tmp/permissions_heredoc
 # env vars
 ####
 
-cat <<'EOF' > /tmp/envvars_heredoc
+cat <<'EOF' >/tmp/envvars_heredoc
 
 # source in utility functions, need process_env_var
 source utils.sh
